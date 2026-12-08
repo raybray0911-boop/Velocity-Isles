@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Horizon Drive 3D — Open World Racer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #120c18;
+            font-family: 'Inter', sans-serif;
+        }
+        .font-racing {
+            font-family: 'Chakra Petch', sans-serif;
+        }
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        /* Horizon Pink/Orange Gradient Accents */
+        .horizon-gradient {
+            background: linear-gradient(135deg, #ff007f 0%, #ff5e00 100%);
+        }
+        .horizon-glass {
+            background: rgba(15, 18, 28, 0.72);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+        /* Touch Controls Styling */
+        .touch-btn {
+            background: rgba(20, 24, 36, 0.65);
+            backdrop-filter: blur(6px);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            transition: transform 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
+            touch-action: manipulation;
+        }
+        .touch-btn:active, .touch-btn.active {
+            transform: scale(0.93);
+            background: rgba(255, 0, 127, 0.45);
+            border-color: #ff5e00;
+        }
+        /* Speed lines overlay during boost */
+        #speed-lines {
+            pointer-events: none;
+            background: radial-gradient(circle at center, transparent 52%, rgba(255, 130, 40, 0.28) 100%);
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+        /* Skill popup animation */
+        @keyframes pulseGlow {
+            0%, 100% { transform: scale(1) skewX(-8deg); }
+            50% { transform: scale(1.04) skewX(-8deg); }
+        }
+        .skill-banner {
+            animation: pulseGlow 1.2s infinite ease-in-out;
+        }
+        /* Custom Scrollbar for Garage */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #ff007f;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- 3D Render Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Boost Vignette Overlay -->
+    <div id="speed-lines" class="fixed inset-0 z-10"></div>
+
+    <!-- Splash / Start Screen Overlay -->
+    <div id="start-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-br from-slate-950/90 via-purple-950/85 to-orange-950/90 backdrop-blur-md p-6 text-center">
+        <div class="max-w-lg w-full horizon-glass rounded-3xl p-6 sm:p-8 shadow-2xl border border-pink-500/30">
+            <div class="inline-block px-3 py-1 rounded-full text-xs font-bold tracking-widest uppercase horizon-gradient mb-3 shadow-lg">
+                Festival Horizon Edition
+            </div>
+            <h1 class="font-racing text-4xl sm:text-6xl font-bold italic tracking-tight uppercase bg-clip-text text-transparent bg-gradient-to-r from-white via-amber-200 to-pink-400 drop-shadow">
+                HORIZON DRIVE
+            </h1>
+            <p class="text-slate-300 text-sm sm:text-base mt-2 mb-6">
+                Explore a sunlit coastal &amp; highland open world. Hit Speed Traps, chain Drift &amp; Airtime combos, and tune your supercar on the fly.
+            </p>
+
+            <div class="grid grid-cols-2 gap-3 text-left text-xs text-slate-300 bg-black/40 p-4 rounded-2xl mb-6 border border-white/10">
+                <div>
+                    <span class="text-pink-400 font-bold block mb-1">DESKTOP CONTROLS</span>
+                    <p><kbd class="bg-white/10 px-1.5 py-0.5 rounded">W A S D</kbd> / Arrows: Drive</p>
+                    <p><kbd class="bg-white/10 px-1.5 py-0.5 rounded">SPACE</kbd>: Handbrake Drift</p>
+                    <p><kbd class="bg-white/10 px-1.5 py-0.5 rounded">SHIFT</kbd>: Nitrous Boost</p>
+                    <p><kbd class="bg-white/10 px-1.5 py-0.5 rounded">C</kbd>: Camera | <kbd class="bg-white/10 px-1.5 py-0.5 rounded">R</kbd>: Reset</p>
+                </div>
+                <div>
+                    <span class="text-amber-400 font-bold block mb-1">MOBILE TOUCH</span>
+                    <p>Left Side: Steer Left / Right</p>
+                    <p>Right Side: Gas, Brake, Drift &amp; Nitrous</p>
+                    <p>Top Bar: Quick Garage &amp; Camera</p>
+                </div>
+            </div>
+
+            <button id="start-btn" class="w-full py-4 rounded-2xl font-racing text-xl font-bold tracking-wider uppercase horizon-gradient text-white shadow-lg shadow-pink-600/30 hover:brightness-110 active:scale-95 transition cursor-pointer">
+                ENTER FESTIVAL
+            </button>
+        </div>
+    </div>
+
+    <!-- Main HUD Layer -->
+    <div id="hud" class="fixed inset-0 z-20 pointer-events-none hidden flex flex-col justify-between p-3 sm:p-5">
+        
+        <!-- Top Row: Minimap, Top Action Buttons, Total Skill Bank -->
+        <div class="flex items-start justify-between w-full gap-2">
+            
+            <!-- Left: Circular Minimap + Coordinates/Zone -->
+            <div class="flex items-center gap-3 pointer-events-auto">
+                <div class="relative w-24 h-24 sm:w-32 sm:h-32 rounded-full overflow-hidden horizon-glass border-2 border-white/25 shadow-xl">
+                    <canvas id="minimap-canvas" class="w-full h-full block"></canvas>
+                </div>
+                <div class="hidden sm:flex flex-col gap-1 horizon-glass px-3.5 py-2 rounded-2xl">
+                    <span class="text-[10px] uppercase tracking-widest text-pink-400 font-bold">Current Sector</span>
+                    <span id="zone-name" class="font-racing font-bold text-sm tracking-wide text-white">COASTAL HIGHWAY</span>
+                    <span id="best-trap-hud" class="text-[11px] text-amber-300 font-semibold">Best Trap: 0 KM/H</span>
+                </div>
+            </div>
+
+            <!-- Center: Speed Trap / Notification Banner -->
+            <div id="notification-banner" class="hidden flex-col items-center horizon-glass border-2 border-amber-400/70 px-5 py-2.5 rounded-2xl shadow-2xl transform transition-all duration-300">
+                <span id="notif-title" class="text-[11px] font-bold uppercase tracking-widest text-amber-300">SPEED TRAP CLOCKED</span>
+                <span id="notif-value" class="font-racing text-2xl sm:text-3xl font-bold italic text-white">248 KM/H</span>
+                <span id="notif-sub" class="text-[11px] text-pink-300 font-semibold">NEW PERSONAL BEST!</span>
+            </div>
+
+            <!-- Right: Quick Controls + Banked Skill Points -->
+            <div class="flex flex-col items-end gap-2 pointer-events-auto">
+                <div class="flex items-center gap-1.5 sm:gap-2">
+                    <button id="btn-audio" title="Toggle Engine Audio" class="horizon-glass hover:bg-white/15 active:scale-95 p-2.5 sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                        <span id="audio-icon">🔊</span>
+                        <span class="hidden md:inline">SFX</span>
+                    </button>
+                    <button id="btn-camera" title="Switch Camera (C)" class="horizon-glass hover:bg-white/15 active:scale-95 p-2.5 sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                        <span>🎥</span>
+                        <span id="cam-label" class="hidden sm:inline">CHASE</span>
+                    </button>
+                    <button id="btn-reset" title="Reset Car (R)" class="horizon-glass hover:bg-white/15 active:scale-95 p-2.5 sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                        <span>↺</span>
+                        <span class="hidden md:inline">RESET</span>
+                    </button>
+                    <button id="btn-reload-ota" title="Check Update / Force Reload Latest Version" class="horizon-glass hover:bg-cyan-500/20 border-cyan-400/30 active:scale-95 p-2.5 sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 text-cyan-200 cursor-pointer">
+                        <span>⟳</span>
+                        <span class="hidden md:inline">UPDATE</span>
+                    </button>
+                    <button id="btn-garage" class="horizon-gradient hover:brightness-110 active:scale-95 px-3.5 py-2.5 sm:px-4 sm:py-2 rounded-xl text-xs font-racing font-bold tracking-wider uppercase shadow-lg cursor-pointer">
+                        GARAGE
+                    </button>
+                </div>
+
+                <!-- Banked Score Pill -->
+                <div class="horizon-glass px-3.5 py-1.5 rounded-xl flex items-center gap-2">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Skill Score</span>
+                    <span id="total-score" class="font-racing font-bold text-sm sm:text-base text-amber-300">0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center-Upper: Active Skill Combo Chain (Drift / Air / Speed / Near Miss) -->
+        <div id="skill-chain-box" class="hidden self-center flex-col items-center pointer-events-none -mt-8 sm:-mt-16">
+            <div class="skill-banner horizon-glass border border-pink-500/50 px-6 py-2 rounded-2xl shadow-xl text-center">
+                <div class="flex items-center justify-center gap-2">
+                    <span id="skill-points" class="font-racing text-2xl sm:text-3xl font-bold text-white">1,250</span>
+                    <span id="skill-mult" class="font-racing text-lg sm:text-xl font-bold text-pink-400">x2.0</span>
+                </div>
+                <div id="skill-labels" class="text-[11px] font-bold uppercase tracking-widest text-amber-300 mt-0.5">
+                    GREAT DRIFT + AIR TIME
+                </div>
+                <!-- Combo decay bar -->
+                <div class="w-full h-1 bg-white/15 rounded-full overflow-hidden mt-1.5">
+                    <div id="skill-timer-bar" class="h-full horizon-gradient w-full transition-all duration-75"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Row: Mobile Touch Controls + Forza Speedometer Cluster -->
+        <div class="flex items-end justify-between w-full gap-2">
+            
+            <!-- Left Touch Steering Controls (Visible on touch or compact viewports, usable anytime) -->
+            <div class="flex items-center gap-2.5 sm:gap-3 pointer-events-auto pb-1">
+                <button id="touch-left" class="touch-btn w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl font-bold text-white shadow-lg" aria-label="Steer Left">
+                    ◀
+                </button>
+                <button id="touch-right" class="touch-btn w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl font-bold text-white shadow-lg" aria-label="Steer Right">
+                    ▶
+                </button>
+            </div>
+
+            <!-- Center/Right Forza Horizon Tachometer & Speedometer -->
+            <div class="flex items-end gap-3">
+                <!-- Digital/Arc Speedo Cluster -->
+                <div class="horizon-glass rounded-3xl px-4 py-3 sm:px-6 sm:py-4 border border-white/20 shadow-2xl flex flex-col items-end min-w-[145px] sm:min-w-[195px]">
+                    <!-- Nitrous Bar -->
+                    <div class="w-full flex items-center gap-2 mb-1.5">
+                        <span class="text-[10px] font-racing font-bold text-cyan-300 tracking-wider">N2O</span>
+                        <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div id="nitro-bar" class="h-full bg-gradient-to-r from-cyan-400 to-blue-500 w-full"></div>
+                        </div>
+                    </div>
+
+                    <!-- RPM Bar -->
+                    <div class="w-full h-2 bg-slate-800/90 rounded-full overflow-hidden mb-2 flex gap-0.5 p-0.5">
+                        <div id="rpm-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-75" style="width: 20%;"></div>
+                    </div>
+
+                    <div class="flex items-baseline gap-2.5">
+                        <!-- Gear Indicator -->
+                        <div class="flex flex-col items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-white/10 border border-white/20">
+                            <span id="gear-indicator" class="font-racing text-lg sm:text-xl font-bold text-pink-400">1</span>
+                        </div>
+                        <!-- Speed Value -->
+                        <div class="text-right">
+                            <div id="speed-value" class="font-racing text-3xl sm:text-5xl font-bold italic leading-none tracking-tight text-white">
+                                0
+                            </div>
+                            <div class="text-[10px] font-bold tracking-widest text-slate-400 uppercase mt-0.5">
+                                KM/H • <span id="tune-badge" class="text-amber-300">SPORT</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Touch Pedals (Brake/Reverse, Handbrake, Nitrous, Gas) -->
+                <div class="flex flex-col items-end gap-2 pointer-events-auto pb-1">
+                    <div class="flex items-center gap-2">
+                        <button id="touch-nitro" class="touch-btn px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-xl font-racing text-xs sm:text-sm font-bold tracking-wider text-cyan-300 border-cyan-400/40 shadow-lg">
+                            N2O
+                        </button>
+                        <button id="touch-drift" class="touch-btn px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-xl font-racing text-xs sm:text-sm font-bold tracking-wider text-amber-300 border-amber-400/40 shadow-lg">
+                            DRIFT
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <button id="touch-brake" class="touch-btn w-14 h-16 sm:w-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center text-rose-400 font-racing font-bold text-xs shadow-lg">
+                            <span class="text-lg">▼</span>
+                            <span>BRK</span>
+                        </button>
+                        <button id="touch-gas" class="touch-btn w-16 h-20 sm:w-20 sm:h-24 rounded-2xl flex flex-col items-center justify-center text-emerald-300 border-emerald-400/50 font-racing font-bold text-sm shadow-lg">
+                            <span class="text-2xl">▲</span>
+                            <span>GAS</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Garage / Tuning Modal -->
+    <div id="garage-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+        <div class="horizon-glass max-w-md w-full rounded-3xl p-6 border border-white/20 shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <span class="text-[10px] font-bold uppercase tracking-widest text-pink-400">Horizon Festival</span>
+                    <h2 class="font-racing text-2xl font-bold italic uppercase">QUICK GARAGE &amp; TUNE</h2>
+                </div>
+                <button id="close-garage" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-lg font-bold cursor-pointer">
+                    ✕
+                </button>
+            </div>
+
+            <!-- Vehicle Model Selection (Supercar vs Procedural JDM Drift & Rally Coupe) -->
+            <div class="mb-5">
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2.5">Select Vehicle Chassis</label>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button data-car="SUPERCAR" class="car-model-btn p-3 rounded-2xl border border-pink-500 bg-pink-500/20 text-left transition cursor-pointer">
+                        <div class="font-racing font-bold text-sm text-white">APEX GT SUPERCAR</div>
+                        <div class="text-[10px] text-slate-300 mt-0.5">Mid-engine aero &amp; twin exhaust</div>
+                    </button>
+                    <button data-car="JDM_COUPE" class="car-model-btn p-3 rounded-2xl border border-white/15 bg-white/5 text-left transition cursor-pointer">
+                        <div class="font-racing font-bold text-sm text-cyan-300">KAZE JDM COUPE</div>
+                        <div class="text-[10px] text-slate-300 mt-0.5">Widebody fenders, rally lights &amp; wing</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Car Paint Selection -->
+            <div class="mb-5">
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2.5">Exterior Paint Finish</label>
+                <div id="color-swatches" class="grid grid-cols-6 gap-2.5">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+
+            <!-- Performance Tuning Presets -->
+            <div class="mb-6">
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2.5">Handling &amp; Drivetrain Setup</label>
+                <div class="grid grid-cols-3 gap-2.5">
+                    <button data-tune="SPORT" class="tune-btn p-3 rounded-2xl border border-pink-500 bg-pink-500/20 text-left transition cursor-pointer">
+                        <div class="font-racing font-bold text-sm text-white">SPORT</div>
+                        <div class="text-[10px] text-slate-300 mt-0.5">High top speed &amp; razor grip</div>
+                    </button>
+                    <button data-tune="DRIFT" class="tune-btn p-3 rounded-2xl border border-white/15 bg-white/5 text-left transition cursor-pointer">
+                        <div class="font-racing font-bold text-sm text-amber-300">DRIFT</div>
+                        <div class="text-[10px] text-slate-300 mt-0.5">Loose rear &amp; high angle slides</div>
+                    </button>
+                    <button data-tune="OFFROAD" class="tune-btn p-3 rounded-2xl border border-white/15 bg-white/5 text-left transition cursor-pointer">
+                        <div class="font-racing font-bold text-sm text-emerald-300">RALLY</div>
+                        <div class="text-[10px] text-slate-300 mt-0.5">No dirt slowdown &amp; high boost</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Speed Trap Records Summary -->
+            <div class="bg-black/40 rounded-2xl p-3.5 mb-5 border border-white/10">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300 mb-2">Speed Trap Leaderboard</div>
+                <div id="trap-records-list" class="space-y-1.5 text-xs text-slate-200">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+
+            <button id="resume-drive-btn" class="w-full py-3.5 rounded-2xl font-racing font-bold text-base uppercase tracking-wider horizon-gradient text-white shadow-lg cursor-pointer">
+                BACK TO THE ROAD
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * HORIZON DRIVE 3D
+         * Complete single-file Three.js open-world arcade racer with procedural terrain,
+         * synthesized Web Audio API engine/turbo sound, skill combos, and speed traps.
+         */
+
+        // ==========================================
+        // 1. GAME STATE & CONFIGURATION
+        // ==========================================
+        const CONFIG = {
+            worldSize: 1600,
+            roadWidth: 22,
+            gravity: 34,
+            colors: [
+                { name: 'Horizon Crimson', hex: 0xff1744, css: '#ff1744' },
+                { name: 'Solar Papaya', hex: 0xff6d00, css: '#ff6d00' },
+                { name: 'Miami Cyan', hex: 0x00e5ff, css: '#00e5ff' },
+                { name: 'Hyper Lime', hex: 0x76ff03, css: '#76ff03' },
+                { name: 'Midnight Violet', hex: 0x651fff, css: '#651fff' },
+                { name: 'Pearl White', hex: 0xf8fafc, css: '#f8fafc' }
+            ],
+            tunes: {
+                SPORT: {
+                    name: 'SPORT',
+                    maxSpeed: 88,       // ~316 KM/H visual
+                    accel: 46,
+                    brakeForce: 65,
+                    turnSpeed: 2.35,
+                    grip: 6.2,
+                    driftGrip: 1.8,
+                    offroadDrag: 0.965,
+                    boostPower: 34
+                },
+                DRIFT: {
+                    name: 'DRIFT',
+                    maxSpeed: 82,
+                    accel: 48,
+                    brakeForce: 60,
+                    turnSpeed: 2.75,
+                    grip: 3.1,
+                    driftGrip: 1.05,
+                    offroadDrag: 0.97,
+                    boostPower: 32
+                },
+                OFFROAD: {
+                    name: 'RALLY',
+                    maxSpeed: 84,
+                    accel: 50,
+                    brakeForce: 62,
+                    turnSpeed: 2.5,
+                    grip: 5.5,
+                    driftGrip: 2.0,
+                    offroadDrag: 0.996, // Almost zero dirt penalty
+                    boostPower: 38
+                }
+            }
+        };
+
+        const state = {
+            started: false,
+            paused: false,
+            audioEnabled: true,
+            cameraMode: 0, // 0: Chase, 1: Hood, 2: Far
+            cameraNames: ['CHASE', 'HOOD', 'FAR'],
+            currentTune: 'SPORT',
+            carModel: 'SUPERCAR', // 'SUPERCAR' or 'JDM_COUPE'
+            carColor: CONFIG.colors[0].hex,
+
+            // Vehicle physics state
+            pos: new THREE.Vector3(0, 1, 180),
+            vel: new THREE.Vector3(0, 0, 0),
+            heading: Math.PI, // Facing North (-Z)
+            speed: 0,
+            forwardSpeed: 0,
+            lateralSpeed: 0,
+            steerAngle: 0,
+            wheelSpin: 0,
+            grounded: true,
+            airTime: 0,
+            isDrifting: false,
+            isBoosting: false,
+            nitro: 100,
+            rpm: 0.15,
+            gear: 1,
+            onRoad: true,
+
+            // Input flags
+            keys: {
+                up: false,
+                down: false,
+                left: false,
+                right: false,
+                drift: false,
+                boost: false
+            },
+
+            // Forza Horizon Gameplay Systems
+            totalScore: 0,
+            chainScore: 0,
+            chainMult: 1.0,
+            chainTimer: 0,
+            chainMaxTime: 3.5,
+            activeSkills: new Set(),
+            speedTraps: [
+                { id: 'coast', name: 'Sunset Coast Straight', x: 0, z: -120, rotY: 0, best: 0 },
+                { id: 'canyon', name: 'Highland Ridge Pass', x: 260, z: -260, rotY: Math.PI / 4, best: 0 },
+                { id: 'festival', name: 'Horizon Main Boulevard', x: -250, z: 40, rotY: Math.PI / 2, best: 0 }
+            ],
+            lastTrapTriggerTime: 0
+        };
+
+        // ==========================================
+        // 5. DETAILED 3D PLAYER VEHICLE MODELS
+        // ==========================================
+        const playerCar = new THREE.Group();
+        scene.add(playerCar);
+
+        const carPaintMat = new THREE.MeshStandardMaterial({
+            color: state.carColor,
+            roughness: 0.18,
+            metalness: 0.65
+        });
+        const carbonMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4, metalness: 0.5 });
+        const fenderMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35, metalness: 0.45 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.08, metalness: 0.9 });
+        const brakeLightMat = new THREE.MeshBasicMaterial({ color: 0x7f1d1d });
+        const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const rallyPodMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+        const supercarGroup = new THREE.Group();
+        const jdmCoupeGroup = new THREE.Group();
+        playerCar.add(supercarGroup, jdmCoupeGroup);
+        jdmCoupeGroup.visible = false;
+
+        function buildSupercarMesh() {
+            // Lower sculpted chassis
+            const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.62, 4.65), carPaintMat);
+            lowerBody.position.y = 0.62;
+            lowerBody.castShadow = true;
+            supercarGroup.add(lowerBody);
+
+            // Front aerodynamic nose slope
+            const hood = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.35, 1.5), carPaintMat);
+            hood.position.set(0, 0.82, -1.45);
+            hood.rotation.x = 0.12;
+            supercarGroup.add(hood);
+
+            // Cabin canopy
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.58, 2.05), glassMat);
+            cabin.position.set(0, 1.12, 0.1);
+            supercarGroup.add(cabin);
+
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.12, 1.35), carPaintMat);
+            roof.position.set(0, 1.42, 0.18);
+            supercarGroup.add(roof);
+
+            // Front splitter & side skirts
+            const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.12, 0.45), carbonMat);
+            splitter.position.set(0, 0.34, -2.28);
+            supercarGroup.add(splitter);
+
+            // GT Rear Wing Spoiler
+            const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.1, 0.42), carbonMat);
+            wingBlade.position.set(0, 1.36, 2.08);
+            const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.25), carbonMat);
+            strutL.position.set(-0.65, 1.12, 2.05);
+            const strutR = strutL.clone();
+            strutR.position.x = 0.65;
+            supercarGroup.add(wingBlade, strutL, strutR);
+
+            // Headlights
+            const hlLeft = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 0.12), headlightMat);
+            hlLeft.position.set(-0.72, 0.72, -2.32);
+            const hlRight = hlLeft.clone();
+            hlRight.position.x = 0.72;
+            supercarGroup.add(hlLeft, hlRight);
+
+            // LED Taillight Bar
+            const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 0.12), brakeLightMat);
+            tailBar.position.set(0, 0.82, 2.33);
+            supercarGroup.add(tailBar);
+        }
+
+        // Procedural 3D JDM Drift & Rally Coupe ("Kaze Coupe")
+        function buildJdmCoupeMesh() {
+            // Classic fastback/coupe main body & long hood
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.68, 4.55), carPaintMat);
+            body.position.y = 0.68;
+            body.castShadow = true;
+            jdmCoupeGroup.add(body);
+
+            // Crisp notched coupe greenhouse cabin
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.56, 2.15), glassMat);
+            cabin.position.set(0, 1.18, 0.18);
+            jdmCoupeGroup.add(cabin);
+
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.11, 1.85), carPaintMat);
+            roof.position.set(0, 1.48, 0.15);
+            jdmCoupeGroup.add(roof);
+
+            // Bolted Widebody Overfenders (Front & Rear)
+            const flareGeo = new THREE.BoxGeometry(0.28, 0.44, 1.12);
+            const flareFL = new THREE.Mesh(flareGeo, fenderMat);
+            flareFL.position.set(-1.05, 0.56, -1.42);
+            const flareFR = flareFL.clone();
+            flareFR.position.x = 1.05;
+
+            const flareRL = new THREE.Mesh(flareGeo, fenderMat);
+            flareRL.position.set(-1.08, 0.58, 1.42);
+            const flareRR = flareRL.clone();
+            flareRR.position.x = 1.08;
+            jdmCoupeGroup.add(flareFL, flareFR, flareRL, flareRR);
+
+            // Rally Front Bumper + Fog/Rally Light Pods
+            const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.24, 0.42), fenderMat);
+            frontBumper.position.set(0, 0.42, -2.25);
+            jdmCoupeGroup.add(frontBumper);
+
+            const podGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.16, 12);
+            podGeo.rotateX(Math.PI / 2);
+            const podL1 = new THREE.Mesh(podGeo, rallyPodMat);
+            podL1.position.set(-0.48, 0.58, -2.31);
+            const podL2 = podL1.clone();
+            podL2.position.set(-0.18, 0.58, -2.31);
+            const podR1 = podL1.clone();
+            podR1.position.x = 0.18;
+            const podR2 = podL1.clone();
+            podR2.position.x = 0.48;
+            jdmCoupeGroup.add(podL1, podL2, podR1, podR2);
+
+            // Rectangular JDM Headlights
+            const jdmHlL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.12), headlightMat);
+            jdmHlL.position.set(-0.74, 0.82, -2.28);
+            const jdmHlR = jdmHlL.clone();
+            jdmHlR.position.x = 0.74;
+            jdmCoupeGroup.add(jdmHlL, jdmHlR);
+
+            // Angled Drift Swan-Neck / GT Rear Wing
+            const wingMain = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.08, 0.46), carbonMat);
+            wingMain.position.set(0, 1.46, 2.12);
+            wingMain.rotation.x = -0.14;
+
+            const endplateL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.52), carPaintMat);
+            endplateL.position.set(-1.14, 1.46, 2.12);
+            const endplateR = endplateL.clone();
+            endplateR.position.x = 1.14;
+
+            const mountL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.46, 0.22), fenderMat);
+            mountL.position.set(-0.68, 1.2, 2.04);
+            const mountR = mountL.clone();
+            mountR.position.x = 0.68;
+
+            jdmCoupeGroup.add(wingMain, endplateL, endplateR, mountL, mountR);
+
+            // Twin Taillight Clusters
+            const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.12), brakeLightMat);
+            tailL.position.set(-0.62, 0.86, 2.28);
+            const tailR = tailL.clone();
+            tailR.position.x = 0.62;
+            jdmCoupeGroup.add(tailL, tailR);
+
+            // Slanted Shotgun Exhaust Pipe
+            const exhaust = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.09, 0.09, 0.55, 10),
+                new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.9, roughness: 0.2 })
+            );
+            exhaust.rotation.x = Math.PI / 2 + 0.25;
+            exhaust.position.set(0.68, 0.36, 2.38);
+            jdmCoupeGroup.add(exhaust);
+        }
+
+        function buildPlayerCar() {
+            buildSupercarMesh();
+            buildJdmCoupeMesh();
+
+            // Nitrous Exhaust Flames (shared on main car)
+            const flameGeo = new THREE.ConeGeometry(0.18, 1.1, 8);
+            flameGeo.rotateX(Math.PI / 2);
+            const flameMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.9 });
+            const flameL = new THREE.Mesh(flameGeo, flameMat);
+            flameL.position.set(-0.48, 0.48, 2.8);
+            flameL.visible = false;
+            const flameR = flameL.clone();
+            flameR.position.x = 0.48;
+            playerCar.add(flameL, flameR);
+            playerCar.userData.flames = [flameL, flameR];
+        }
+        buildPlayerCar();
+
+        function applyVehicleModelSelection(modelKey) {
+            state.carModel = modelKey;
+            const isJdm = modelKey === 'JDM_COUPE';
+            supercarGroup.visible = !isJdm;
+            jdmCoupeGroup.visible = isJdm;
+
+            // Widen wheel track slightly on JDM widebody
+            const trackX = isJdm ? 1.12 : 1.04;
+            wheelPivots.forEach(wp => {
+                wp.position.x = Math.sign(wp.position.x) * trackX;
+            });
+
+            document.querySelectorAll('.car-model-btn').forEach(btn => {
+                const active = btn.getAttribute('data-car') === modelKey;
+                btn.classList.toggle('border-pink-500', active);
+                btn.classList.toggle('bg-pink-500/20', active);
+                btn.classList.toggle('border-white/15', !active);
+                btn.classList.toggle('bg-white/5', !active);
+            });
+        }
+
+        // 4 Working Wheels (Front wheels pivot for steering + all 4 spin)
+        const wheelMeshes = [];
+        const wheelPivots = [];
+        const frontPivots = [];
+
+        function createWheels() {
+            const tireGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.36, 18);
+            tireGeo.rotateZ(Math.PI / 2);
+            const tireMat = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 0.85 });
+            const rimGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.38, 10);
+            rimGeo.rotateZ(Math.PI / 2);
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.85, roughness: 0.2 });
+            // Multi-spoke accent ring for JDM / sports detail
+            const spokeGeo = new THREE.BoxGeometry(0.4, 0.44, 0.08);
+
+            const positions = [
+                { x: -1.04, y: 0.42, z: -1.42, front: true },
+                { x: 1.04, y: 0.42, z: -1.42, front: true },
+                { x: -1.04, y: 0.42, z: 1.42, front: false },
+                { x: 1.04, y: 0.42, z: 1.42, front: false }
+            ];
+
+            positions.forEach(p => {
+                const pivot = new THREE.Group();
+                pivot.position.set(p.x, p.y, p.z);
+
+                const wheel = new THREE.Group();
+                const tire = new THREE.Mesh(tireGeo, tireMat);
+                const rim = new THREE.Mesh(rimGeo, rimMat);
+                const spokeA = new THREE.Mesh(spokeGeo, carbonMat);
+                const spokeB = new THREE.Mesh(spokeGeo, carbonMat);
+                spokeB.rotation.x = Math.PI / 2;
+                wheel.add(tire, rim, spokeA, spokeB);
+                pivot.add(wheel);
+
+                playerCar.add(pivot);
+                wheelPivots.push(pivot);
+                wheelMeshes.push(wheel);
+                if (p.front) frontPivots.push(pivot);
+            });
+        }
+        createWheels();
+
+        // ==========================================
+        // 6. TIRE SMOKE & DUST PARTICLE SYSTEM
+        // ==========================================
+        const particles = [];
+        const particleGeo = new THREE.SphereGeometry(0.32, 6, 6);
+
+        function spawnTireParticle(x, y, z, isDirt) {
+            if (particles.length > 90) return;
+            const mat = new THREE.MeshBasicMaterial({
+                color: isDirt ? 0xb48a5a : 0xf1f5f9,
+                transparent: true,
+                opacity: 0.55
+            });
+            const p = new THREE.Mesh(particleGeo, mat);
+            p.position.set(x + (Math.random() - 0.5) * 0.4, y + 0.15, z + (Math.random() - 0.5) * 0.4);
+            scene.add(p);
+            particles.push({
+                mesh: p,
+                life: 0.55,
+                maxLife: 0.55,
+                vy: 1.2 + Math.random() * 1.4
+            });
+        }
+
+        function updateParticles(dt) {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                } else {
+                    p.mesh.position.y += p.vy * dt;
+                    const scale = 1 + (1 - p.life / p.maxLife) * 2.2;
+                    p.mesh.scale.set(scale, scale, scale);
+                    p.mesh.material.opacity = (p.life / p.maxLife) * 0.48;
+                }
+            }
+        }
+
+        // ==========================================
+        // 7. SKILL SCORE & SPEED TRAP LOGIC
+        // ==========================================
+        let notifTimeout = null;
+
+        function showBanner(title, value, sub) {
+            const banner = document.getElementById('notification-banner');
+            document.getElementById('notif-title').textContent = title;
+            document.getElementById('notif-value').textContent = value;
+            document.getElementById('notif-sub').textContent = sub;
+            banner.classList.remove('hidden');
+            banner.classList.add('flex');
+
+            clearTimeout(notifTimeout);
+            notifTimeout = setTimeout(() => {
+                banner.classList.add('hidden');
+                banner.classList.remove('flex');
+            }, 3400);
+        }
+
+        function addSkillScore(points, label) {
+            state.chainScore += points;
+            state.chainTimer = state.chainMaxTime;
+            state.activeSkills.add(label);
+
+            // Increase multiplier every 1,500 raw points up to 5.0x
+            state.chainMult = Math.min(5.0, 1.0 + Math.floor(state.chainScore / 1500) * 0.5);
+        }
+
+        function updateSkillsAndTraps(dt) {
+            const kmh = Math.round(state.speed * 3.6);
+
+            // 1. Drift Skill
+            if (state.grounded && state.isDrifting && state.speed > 16) {
+                addSkillScore(Math.round(420 * dt), 'DRIFT');
+            }
+
+            // 2. Air Time Skill
+            if (!state.grounded && state.airTime > 0.35) {
+                addSkillScore(Math.round(650 * dt), 'AIR TIME');
+            }
+
+            // 3. Ultimate Speed Skill (> 235 KM/H)
+            if (kmh >= 235) {
+                addSkillScore(Math.round(350 * dt), 'HIGH SPEED');
+            }
+
+            // 4. Check Speed Traps
+            const now = performance.now();
+            if (now - state.lastTrapTriggerTime > 2500) {
+                state.speedTraps.forEach(trap => {
+                    const dist = Math.hypot(state.pos.x - trap.x, state.pos.z - trap.z);
+                    if (dist < 15 && kmh > 60) {
+                        state.lastTrapTriggerTime = now;
+                        const isNewBest = kmh > trap.best;
+                        if (isNewBest) {
+                            trap.best = kmh;
+                            updateBestTrapHUD();
+                        }
+                        addSkillScore(kmh * 5, 'SPEED TRAP');
+                        showBanner(
+                            `SPEED TRAP: ${trap.name.toUpperCase()}`,
+                            `${kmh} KM/H`,
+                            isNewBest ? 'NEW PERSONAL BEST!' : `PERSONAL BEST: ${trap.best} KM/H`
+                        );
+                    }
+                });
+            }
+
+            // 5. Chain Timer & Banking
+            const chainBox = document.getElementById('skill-chain-box');
+            if (state.chainScore > 0) {
+                state.chainTimer -= dt;
+                chainBox.classList.remove('hidden');
+                chainBox.classList.add('flex');
+
+                document.getElementById('skill-points').textContent = state.chainScore.toLocaleString();
+                document.getElementById('skill-mult').textContent = `x${state.chainMult.toFixed(1)}`;
+                document.getElementById('skill-labels').textContent = Array.from(state.activeSkills).join(' + ');
+                document.getElementById('skill-timer-bar').style.width = `${Math.max(0, (state.chainTimer / state.chainMaxTime) * 100)}%`;
+
+                if (state.chainTimer <= 0) {
+                    const banked = Math.round(state.chainScore * state.chainMult);
+                    state.totalScore += banked;
+                    document.getElementById('total-score').textContent = state.totalScore.toLocaleString();
+                    state.chainScore = 0;
+                    state.chainMult = 1.0;
+                    state.activeSkills.clear();
+                    chainBox.classList.add('hidden');
+                    chainBox.classList.remove('flex');
+                }
+            }
+        }
+
+        // ==========================================
+        // 8. VEHICLE PHYSICS & SIMULATION LOOP
+        // ==========================================
+        function updatePhysics(dt) {
+            const tune = CONFIG.tunes[state.currentTune];
+            const forwardVec = new THREE.Vector3(-Math.sin(state.heading), 0, -Math.cos(state.heading));
+            const rightVec = new THREE.Vector3(Math.cos(state.heading), 0, -Math.sin(state.heading));
+
+            state.forwardSpeed = state.vel.dot(forwardVec);
+            state.lateralSpeed = state.vel.dot(rightVec);
+            state.speed = Math.hypot(state.vel.x, state.vel.z);
+
+            state.onRoad = checkOnRoad(state.pos.x, state.pos.z);
+
+            // Nitrous Boost Logic
+            if (state.keys.boost && state.nitro > 2 && state.keys.up) {
+                state.isBoosting = true;
+                state.nitro = Math.max(0, state.nitro - 28 * dt);
+            } else {
+                state.isBoosting = false;
+                state.nitro = Math.min(100, state.nitro + 11 * dt);
+            }
+
+            // Visual Nitrous Effects
+            playerCar.userData.flames.forEach(f => {
+                f.visible = state.isBoosting;
+                if (state.isBoosting) {
+                    f.scale.z = 0.8 + Math.random() * 0.6;
+                }
+            });
+            document.getElementById('speed-lines').style.opacity = state.isBoosting ? '1' : '0';
+
+            // Grounded Acceleration, Braking, Steering & Drifting
+            if (state.grounded) {
+                // Acceleration
+                if (state.keys.up) {
+                    const boostAdd = state.isBoosting ? tune.boostPower : 0;
+                    const maxSpd = tune.maxSpeed + (state.isBoosting ? 18 : 0);
+                    if (state.forwardSpeed < maxSpd) {
+                        state.vel.addScaledVector(forwardVec, (tune.accel + boostAdd) * dt);
+                    }
+                }
+
+                // Braking / Reverse
+                if (state.keys.down) {
+                    if (state.forwardSpeed > 1.5) {
+                        state.vel.addScaledVector(forwardVec, -tune.brakeForce * dt);
+                    } else if (state.forwardSpeed > -24) {
+                        state.vel.addScaledVector(forwardVec, -26 * dt);
+                    }
+                }
+
+                // Brake light intensity
+                brakeLightMat.color.setHex(state.keys.down || state.keys.drift ? 0xff1744 : 0x7f1d1d);
+
+                // Steering angle smoothing
+                const targetSteer = (state.keys.left ? 1 : 0) - (state.keys.right ? 1 : 0);
+                state.steerAngle += (targetSteer * 0.42 - state.steerAngle) * Math.min(1, dt * 12);
+
+                // Heading rotation proportional to speed
+                if (state.speed > 0.8) {
+                    const reverseSign = state.forwardSpeed >= -0.2 ? 1 : -1;
+                    const speedFactor = Math.min(1, state.speed / 14);
+                    const driftBoost = state.keys.drift ? 1.28 : 1.0;
+                    state.heading += state.steerAngle * tune.turnSpeed * speedFactor * driftBoost * reverseSign * dt * 2.1;
+                }
+
+                // Lateral tire grip vs Handbrake Drift
+                const activeGrip = state.keys.drift ? tune.driftGrip : tune.grip;
+                const lateralFriction = Math.min(1, activeGrip * dt);
+                state.vel.addScaledVector(rightVec, -state.lateralSpeed * lateralFriction);
+
+                // Natural rolling resistance & offroad drag
+                const drag = state.onRoad ? 0.992 : tune.offroadDrag;
+                state.vel.x *= Math.pow(drag, dt * 60);
+                state.vel.z *= Math.pow(drag, dt * 60);
+
+                // Drift state & tire smoke/dust particles
+                state.isDrifting = (state.keys.drift && state.speed > 14) || Math.abs(state.lateralSpeed) > 6.5;
+                if ((state.isDrifting || !state.onRoad) && state.speed > 10 && Math.random() < 0.65) {
+                    const rearLeft = new THREE.Vector3(-0.95, 0, 1.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.heading).add(state.pos);
+                    const rearRight = new THREE.Vector3(0.95, 0, 1.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.heading).add(state.pos);
+                    spawnTireParticle(rearLeft.x, rearLeft.y, rearLeft.z, !state.onRoad);
+                    spawnTireParticle(rearRight.x, rearRight.y, rearRight.z, !state.onRoad);
+                }
+            } else {
+                // Slight mid-air pitch/yaw stability
+                const airSteer = (state.keys.left ? 1 : 0) - (state.keys.right ? 1 : 0);
+                state.heading += airSteer * 0.45 * dt;
+            }
+
+            // Apply Gravity
+            state.vel.y -= CONFIG.gravity * dt;
+
+            // Integrate Position
+            state.pos.addScaledVector(state.vel, dt);
+
+            // Keep inside world boundaries softly
+            const bound = CONFIG.worldSize * 0.46;
+            if (Math.abs(state.pos.x) > bound) {
+                state.pos.x = Math.sign(state.pos.x) * bound;
+                state.vel.x *= -0.4;
+            }
+            if (Math.abs(state.pos.z) > bound) {
+                state.pos.z = Math.sign(state.pos.z) * bound;
+                state.vel.z *= -0.4;
+            }
+
+            // Terrain Ground & Ramp Collision
+            const groundY = getTerrainHeight(state.pos.x, state.pos.z);
+            if (state.pos.y <= groundY + 0.05 && state.vel.y <= 1.5) {
+                // Launch upward if driving fast off a ramp lip
+                const aheadX = state.pos.x + forwardVec.x * 1.5;
+                const aheadZ = state.pos.z + forwardVec.z * 1.5;
+                const slope = (getTerrainHeight(aheadX, aheadZ) - groundY) / 1.5;
+
+                state.pos.y = groundY;
+                if (slope > 0.12 && state.forwardSpeed > 18) {
+                    state.vel.y = Math.max(state.vel.y, state.forwardSpeed * slope * 0.95);
+                    state.grounded = false;
+                } else {
+                    state.vel.y = 0;
+                    state.grounded = true;
+                    state.airTime = 0;
+                }
+            } else {
+                state.grounded = false;
+                state.airTime += dt;
+            }
+
+            // Update Car Mesh Transform & Suspension Tilt
+            playerCar.position.copy(state.pos);
+            playerCar.rotation.y = state.heading;
+
+            // Align pitch to terrain slope when grounded
+            if (state.grounded) {
+                const fH = getTerrainHeight(state.pos.x + forwardVec.x * 2, state.pos.z + forwardVec.z * 2);
+                const bH = getTerrainHeight(state.pos.x - forwardVec.x * 2, state.pos.z - forwardVec.z * 2);
+                const targetPitch = Math.atan2(fH - bH, 4);
+                playerCar.rotation.x += (targetPitch - playerCar.rotation.x) * Math.min(1, dt * 10);
+            } else {
+                playerCar.rotation.x *= 0.97;
+            }
+
+            // Body roll during cornering
+            const targetRoll = THREE.MathUtils.clamp(-state.lateralSpeed * 0.015, -0.12, 0.12);
+            playerCar.rotation.z += (targetRoll - playerCar.rotation.z) * Math.min(1, dt * 10);
+
+            // Spin & Steer Wheels
+            state.wheelSpin -= state.forwardSpeed * dt * 2.2;
+            frontPivots.forEach(p => { p.rotation.y = state.steerAngle; });
+            wheelMeshes.forEach(w => { w.rotation.x = state.wheelSpin; });
+
+            // Calculate Gear & RPM for HUD + Audio
+            const kmh = state.speed * 3.6;
+            const gearThresholds = [0, 58, 108, 158, 210, 265, 360];
+            let currentGear = 1;
+            for (let g = 1; g < gearThresholds.length; g++) {
+                if (kmh >= gearThresholds[g]) currentGear = Math.min(6, g + 1);
+            }
+            state.gear = state.forwardSpeed < -1 ? 'R' : currentGear;
+
+            const minG = gearThresholds[currentGear - 1] || 0;
+            const maxG = gearThresholds[currentGear] || 320;
+            const rawRpm = THREE.MathUtils.clamp((kmh - minG) / (maxG - minG), 0.15, 0.98);
+            state.rpm += (rawRpm - state.rpm) * Math.min(1, dt * 14);
+        }
+
+        // Update AI Traffic & Detect Near Misses
+        function updateTraffic(dt) {
+            trafficCars.forEach(tc => {
+                const r = tc.route;
+                if (r.axis === 'z') {
+                    tc.mesh.position.z += r.dir * tc.speed * dt;
+                    if (tc.mesh.position.z < r.min) tc.mesh.position.z = r.max;
+                    if (tc.mesh.position.z > r.max) tc.mesh.position.z = r.min;
+                } else {
+                    tc.mesh.position.x += r.dir * tc.speed * dt;
+                    if (tc.mesh.position.x < r.min) tc.mesh.position.x = r.max;
+                    if (tc.mesh.position.x > r.max) tc.mesh.position.x = r.min;
+                }
+                tc.mesh.position.y = getTerrainHeight(tc.mesh.position.x, tc.mesh.position.z);
+
+                if (tc.nearMissCooldown > 0) tc.nearMissCooldown -= dt;
+
+                const dist = tc.mesh.position.distanceTo(state.pos);
+                // Simple collision bump
+                if (dist < 3.4) {
+                    const pushDir = state.pos.clone().sub(tc.mesh.position).setY(0).normalize();
+                    state.vel.addScaledVector(pushDir, 18);
+                    state.vel.multiplyScalar(0.65);
+                } else if (dist < 6.8 && state.speed > 24 && tc.nearMissCooldown <= 0) {
+                    tc.nearMissCooldown = 3.0;
+                    addSkillScore(500, 'NEAR MISS');
+                }
+            });
+        }
+
+        // ==========================================
+        // 9. CAMERA CONTROLLER & MINIMAP RENDERER
+        // ==========================================
+        const smoothCamPos = new THREE.Vector3(0, 6, 192);
+        const smoothLookAt = new THREE.Vector3(0, 2, 170);
+
+        function updateCamera(dt) {
+            const forwardVec = new THREE.Vector3(-Math.sin(state.heading), 0, -Math.cos(state.heading));
+
+            if (state.cameraMode === 1) {
+                // Hood / Cockpit Cam
+                const hoodPos = state.pos.clone()
+                    .add(new THREE.Vector3(0, 1.58, 0))
+                    .addScaledVector(forwardVec, -0.35);
+                camera.position.copy(hoodPos);
+                const lookTarget = hoodPos.clone().addScaledVector(forwardVec, 25);
+                lookTarget.y -= 0.8;
+                camera.lookAt(lookTarget);
+            } else {
+                // Chase Cam (0) or Far Cinematic Cam (2)
+                const dist = state.cameraMode === 0 ? 7.8 : 13.5;
+                const height = state.cameraMode === 0 ? 3.1 : 5.4;
+
+                const desiredPos = state.pos.clone()
+                    .addScaledVector(forwardVec, -dist)
+                    .add(new THREE.Vector3(0, height, 0));
+
+                const terrainAtCam = getTerrainHeight(desiredPos.x, desiredPos.z);
+                if (desiredPos.y < terrainAtCam + 1.2) desiredPos.y = terrainAtCam + 1.2;
+
+                smoothCamPos.lerp(desiredPos, Math.min(1, dt * 9.5));
+                camera.position.copy(smoothCamPos);
+
+                const desiredLook = state.pos.clone()
+                    .addScaledVector(forwardVec, 9)
+                    .add(new THREE.Vector3(0, 1.5, 0));
+                smoothLookAt.lerp(desiredLook, Math.min(1, dt * 14));
+                camera.lookAt(smoothLookAt);
+            }
+
+            // Dynamic FOV boost sensation
+            const targetFov = 60 + (state.speed / 95) * 16 + (state.isBoosting ? 8 : 0);
+            camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
+            camera.updateProjectionMatrix();
+
+            // Keep directional shadow frustum centered on player
+            sunLight.position.set(state.pos.x - 160, state.pos.y + 130, state.pos.z - 200);
+            sunLight.target.position.copy(state.pos);
+        }
+
+        // Circular Minimap Canvas
+        const minimapCanvas = document.getElementById('minimap-canvas');
+        const mmCtx = minimapCanvas.getContext('2d');
+        minimapCanvas.width = 160;
+        minimapCanvas.height = 160;
+
+        function renderMinimap() {
+            const w = minimapCanvas.width;
+            const h = minimapCanvas.height;
+            const cx = w / 2;
+            const cy = h / 2;
+            const scale = 0.24;
+
+            mmCtx.clearRect(0, 0, w, h);
+
+            // Background terrain tint
+            mmCtx.fillStyle = 'rgba(18, 24, 38, 0.9)';
+            mmCtx.fillRect(0, 0, w, h);
+
+            mmCtx.save();
+            mmCtx.translate(cx, cy);
+            // Rotate minimap so player heading is always UP
+            mmCtx.rotate(state.heading);
+
+            // Draw ocean on west side
+            mmCtx.fillStyle = 'rgba(14, 116, 144, 0.45)';
+            const oceanEdgeX = (-340 - state.pos.x) * scale;
+            mmCtx.fillRect(oceanEdgeX - 300, -400, 300, 800);
+
+            // Draw Road Network
+            mmCtx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+            mmCtx.lineWidth = 5;
+            mmCtx.lineCap = 'round';
+            roadSegments.forEach(s => {
+                mmCtx.beginPath();
+                mmCtx.moveTo((s.x1 - state.pos.x) * scale, (s.z1 - state.pos.z) * scale);
+                mmCtx.lineTo((s.x2 - state.pos.x) * scale, (s.z2 - state.pos.z) * scale);
+                mmCtx.stroke();
+            });
+
+            // Draw Speed Traps as Gold Diamonds
+            state.speedTraps.forEach(trap => {
+                const tx = (trap.x - state.pos.x) * scale;
+                const tz = (trap.z - state.pos.z) * scale;
+                mmCtx.fillStyle = '#fbbf24';
+                mmCtx.beginPath();
+                mmCtx.arc(tx, tz, 4.5, 0, Math.PI * 2);
+                mmCtx.fill();
+            });
+
+            mmCtx.restore();
+
+            // Player Arrow in Center
+            mmCtx.fillStyle = '#ff007f';
+            mmCtx.beginPath();
+            mmCtx.moveTo(cx, cy - 7);
+            mmCtx.lineTo(cx + 5.5, cy + 6);
+            mmCtx.lineTo(cx, cy + 3);
+            mmCtx.lineTo(cx - 5.5, cy + 6);
+            mmCtx.closePath();
+            mmCtx.fill();
+        }
+
+        // ==========================================
+        // 10. HUD & UI CONTROLS BINDING
+        // ==========================================
+        function updateHUD() {
+            const kmh = Math.round(state.speed * 3.6);
+            document.getElementById('speed-value').textContent = kmh;
+            document.getElementById('gear-indicator').textContent = state.gear;
+            document.getElementById('rpm-bar').style.width = `${Math.round(state.rpm * 100)}%`;
+            document.getElementById('nitro-bar').style.width = `${Math.round(state.nitro)}%`;
+
+            // Update Sector Zone Name
+            const zoneEl = document.getElementById('zone-name');
+            if (state.pos.x < -190) {
+                zoneEl.textContent = 'SUNSET BEACH BOULEVARD';
+            } else if (state.pos.x > 190) {
+                zoneEl.textContent = 'HIGHLAND RIDGE PASS';
+            } else if (Math.abs(state.pos.x) < 40 && state.pos.z > 120) {
+                zoneEl.textContent = 'HORIZON FESTIVAL OUTPOST';
+            } else {
+                zoneEl.textContent = 'CENTRAL COASTAL HIGHWAY';
+            }
+        }
+
+        function updateBestTrapHUD() {
+            const highest = Math.max(...state.speedTraps.map(t => t.best));
+            document.getElementById('best-trap-hud').textContent = `Best Trap: ${highest} KM/H`;
+        }
+
+        function resetCarPosition() {
+            state.vel.set(0, 0, 0);
+            state.pos.y = getTerrainHeight(state.pos.x, state.pos.z) + 1.5;
+            state.grounded = true;
+            state.airTime = 0;
+        }
+
+        function cycleCamera() {
+            state.cameraMode = (state.cameraMode + 1) % state.cameraNames.length;
+            document.getElementById('cam-label').textContent = state.cameraNames[state.cameraMode];
+        }
+
+        // Keyboard Listeners
+        window.addEventListener('keydown', e => {
+            const code = e.code;
+            if (code === 'KeyW' || code === 'ArrowUp') state.keys.up = true;
+            if (code === 'KeyS' || code === 'ArrowDown') state.keys.down = true;
+            if (code === 'KeyA' || code === 'ArrowLeft') state.keys.left = true;
+            if (code === 'KeyD' || code === 'ArrowRight') state.keys.right = true;
+            if (code === 'Space') state.keys.drift = true;
+            if (code === 'ShiftLeft' || code === 'ShiftRight') state.keys.boost = true;
+            if (code === 'KeyC') cycleCamera();
+            if (code === 'KeyR') resetCarPosition();
+        });
+
+        window.addEventListener('keyup', e => {
+            const code = e.code;
+            if (code === 'KeyW' || code === 'ArrowUp') state.keys.up = false;
+            if (code === 'KeyS' || code === 'ArrowDown') state.keys.down = false;
+            if (code === 'KeyA' || code === 'ArrowLeft') state.keys.left = false;
+            if (code === 'KeyD' || code === 'ArrowRight') state.keys.right = false;
+            if (code === 'Space') state.keys.drift = false;
+            if (code === 'ShiftLeft' || code === 'ShiftRight') state.keys.boost = false;
+        });
+
+        // Multi-touch / Mouse Hold Button Helper
+        function bindHoldButton(elementId, keyName) {
+            const btn = document.getElementById(elementId);
+            const press = e => {
+                e.preventDefault();
+                state.keys[keyName] = true;
+                btn.classList.add('active');
+            };
+            const release = e => {
+                e.preventDefault();
+                state.keys[keyName] = false;
+                btn.classList.remove('active');
+            };
+            btn.addEventListener('touchstart', press, { passive: false });
+            btn.addEventListener('touchend', release, { passive: false });
+            btn.addEventListener('touchcancel', release, { passive: false });
+            btn.addEventListener('mousedown', press);
+            btn.addEventListener('mouseup', release);
+            btn.addEventListener('mouseleave', release);
+        }
+
+        bindHoldButton('touch-left', 'left');
+        bindHoldButton('touch-right', 'right');
+        bindHoldButton('touch-gas', 'up');
+        bindHoldButton('touch-brake', 'down');
+        bindHoldButton('touch-drift', 'drift');
+        bindHoldButton('touch-nitro', 'boost');
+
+        // Start Button
+        document.getElementById('start-btn').addEventListener('click', () => {
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            state.started = true;
+            engineAudio.init();
+        });
+
+        // Top Bar Buttons
+        document.getElementById('btn-camera').addEventListener('click', cycleCamera);
+        document.getElementById('btn-reset').addEventListener('click', resetCarPosition);
+        document.getElementById('btn-reload-ota').addEventListener('click', () => {
+            // Force cache-busted reload for APK WebView OTA updates
+            const url = new URL(window.location.href);
+            url.searchParams.set('v', Date.now().toString());
+            window.location.replace(url.toString());
+        });
+        document.getElementById('btn-audio').addEventListener('click', () => {
+            state.audioEnabled = !state.audioEnabled;
+            document.getElementById('audio-icon').textContent = state.audioEnabled ? '🔊' : '🔇';
+        });
+
+        // Vehicle Chassis Selector in Garage
+        document.querySelectorAll('.car-model-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const modelKey = btn.getAttribute('data-car');
+                applyVehicleModelSelection(modelKey);
+            });
+        });
+
+        // Garage Modal Setup
+        const garageModal = document.getElementById('garage-modal');
+        const swatchesContainer = document.getElementById('color-swatches');
+
+        CONFIG.colors.forEach(c => {
+            const swatch = document.createElement('button');
+            swatch.className = 'w-full aspect-square rounded-xl border-2 border-white/30 shadow-md transition hover:scale-105 cursor-pointer';
+            swatch.style.backgroundColor = c.css;
+            swatch.title = c.name;
+            swatch.addEventListener('click', () => {
+                state.carColor = c.hex;
+                carPaintMat.color.setHex(c.hex);
+            });
+            swatchesContainer.appendChild(swatch);
+        });
+
+        document.querySelectorAll('.tune-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const tuneKey = btn.getAttribute('data-tune');
+                state.currentTune = tuneKey;
+                document.getElementById('tune-badge').textContent = tuneKey;
+
+                document.querySelectorAll('.tune-btn').forEach(b => {
+                    b.classList.remove('border-pink-500', 'bg-pink-500/20');
+                    b.classList.add('border-white/15', 'bg-white/5');
+                });
+                btn.classList.remove('border-white/15', 'bg-white/5');
+                btn.classList.add('border-pink-500', 'bg-pink-500/20');
+            });
+        });
+
+        function openGarage() {
+            state.paused = true;
+            const list = document.getElementById('trap-records-list');
+            list.innerHTML = state.speedTraps.map(t => `
+                <div class="flex justify-between items-center">
+                    <span class="text-slate-300">${t.name}</span>
+                    <span class="font-racing font-bold text-amber-300">${t.best > 0 ? t.best + ' KM/H' : 'UNCLOCKED'}</span>
+                </div>
+            `).join('');
+            garageModal.classList.remove('hidden');
+            garageModal.classList.add('flex');
+        }
+
+        function closeGarage() {
+            state.paused = false;
+            garageModal.classList.add('hidden');
+            garageModal.classList.remove('flex');
+        }
+
+        document.getElementById('btn-garage').addEventListener('click', openGarage);
+        document.getElementById('close-garage').addEventListener('click', closeGarage);
+        document.getElementById('resume-drive-btn').addEventListener('click', closeGarage);
+
+        // Window Resize Handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ==========================================
+        // 11. MAIN ANIMATION LOOP
+        // ==========================================
+        let lastTime = performance.now();
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+
+            if (state.started && !state.paused) {
+                updatePhysics(dt);
+                updateTraffic(dt);
+                updateParticles(dt);
+                updateSkillsAndTraps(dt);
+                updateCamera(dt);
+                updateHUD();
+                renderMinimap();
+            } else if (!state.started) {
+                // Slow cinematic orbit around car at Festival Start Arch before starting
+                const angle = now * 0.00035;
+                camera.position.set(
+                    state.pos.x + Math.sin(angle) * 9,
+                    state.pos.y + 3.4,
+                    state.pos.z + Math.cos(angle) * 9
+                );
+                camera.lookAt(state.pos.x, state.pos.y + 1.2, state.pos.z);
+            }
+
+            engineAudio.update(state.rpm, state.isBoosting, state.keys.up, state.audioEnabled);
+            renderer.render(scene, camera);
+        }
+
+        window.onload = () => {
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
